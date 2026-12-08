@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Stops posting logs from `agent.tool_executor` and its children. Routine tool warnings were flooding the channel.
-- Shows the yellow title header only on the first post after the plugin starts, instead of on every post.
+- Posts are now plain markdown: a bold title line and a normal code block. The yellow ANSI frame is gone. A long post split in several keeps the title on the first only.
 
 ## 1.0.0
 

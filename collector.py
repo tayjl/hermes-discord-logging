@@ -78,7 +78,6 @@ class Collector:
         self.sent_ack = None  # the pending crash report's ack, for the sender to call after a successful post
         self._starts = {}  # turn_id -> [monotonic start, session_id, tool calls]
         self._size = 0
-        self._header_shown = False  # the header goes on the first post only; a new Collector (re-activation) shows it again
 
     def _grew(self, chars):
         self._size += chars
@@ -129,7 +128,7 @@ class Collector:
             self._grew(80)
 
     def drain(self):
-        """Take everything pending and return the finished messages (redacted, framed, within the limit)."""
+        """Take everything pending and return the finished messages (redacted, within the limit)."""
         with self._lock:
             errors, self._errors = self._errors, OrderedDict()
             dropped, self._dropped = self._dropped, 0
@@ -142,9 +141,7 @@ class Collector:
         messages = []
 
         def add(kind, secondary, lines):
-            rendered = style.render(kind, secondary, lines, header=not self._header_shown)
-            self._header_shown = self._header_shown or bool(rendered)
-            messages.extend(rendered)
+            messages.extend(style.render(kind, secondary, lines))
 
         if crash:
             add("Crash report", "gateway", [style.clip(scrub(line), LINE_CHARS) for line in crash])

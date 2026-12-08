@@ -220,7 +220,7 @@ def test_turns_are_capped_with_a_count(monkeypatch):
         c.end_turn(f"t{n}", "completed", None)
     out = text_of(c.drain())
     assert out.count("| completed |") == col.MAX_TURNS
-    assert "25 more turns not shown" in out and f"__{col.MAX_TURNS + 25} turns__" in out
+    assert "25 more turns not shown" in out and f"| {col.MAX_TURNS + 25} turns" in out
     assert c.drain() == []  # the count resets
 
 

@@ -10,7 +10,6 @@ from hdl import crash, service, style
 from hdl.collector import Collector, LogHandler
 from hdl.sender import Sender
 
-DIGEST = pathlib.Path.home() / "AppData/Local/hermes/scripts/gmail-digest/digest-blocks.json"
 
 
 def record(name="agent.x", level=logging.WARNING, msg="boom", exc=None, thread=None):
@@ -37,7 +36,7 @@ def test_repeats_merge_with_count():
     out = text_of(c.drain())
     assert out.count("db locked") == 1 and "db locked x3" in out
     assert "other" in out and "other x" not in out
-    assert "**Errors** | __gateway__" in out
+    assert "**Errors** | gateway" in out
 
 
 def test_drain_empties_and_idle_drain_is_empty():
@@ -144,7 +143,7 @@ def test_control_chars_and_backticks_neutralised():
     c, h = handler_with_collector()
     h.emit(record(msg="evil \x1b[31mred\x1b[0m ``` close \u202e"))
     out = text_of(c.drain())
-    body = out.split(style.BOX_TOP, 1)[1].split(style.BOX_BOTTOM, 1)[0]
+    body = out.split(style.FENCE_OPEN, 1)[1].rsplit(style.FENCE_CLOSE, 1)[0]
     assert "\x1b" not in body and "```" not in body and "\u202e" not in body
 
 
@@ -182,49 +181,19 @@ def test_split_stays_within_2000_utf16_units():
     messages = c.drain()
     assert len(messages) > 2
     assert all(style.u16(m) <= 2000 for m in messages)
-    assert messages[0].startswith(style.HEADER) and style.HEADER not in messages[1]
-    assert messages[1].startswith("\u200b\n")
-    assert messages[-1].endswith(style.FOOTER)
-    assert not any(m.endswith(style.FOOTER) for m in messages[:-1])
+    assert messages[0].startswith("**Errors** | gateway\n```\n")
+    assert all(not m.startswith("**") and m.startswith("```\n") for m in messages[1:])
+    assert all(m.endswith("\n```") and m.count("```") == 2 for m in messages)
 
 
-def test_header_only_on_first_drain():
+def test_each_kind_has_its_own_title_and_no_frame():
     c, h = handler_with_collector()
-    h.emit(record(msg="one"))
-    assert c.drain()[0].startswith(style.HEADER)
-    h.emit(record(msg="two"))
-    second = c.drain()
-    assert second and style.HEADER not in second[0] and second[0].startswith("**Errors**")
-    assert c.drain() == []
-
-
-def test_header_not_used_up_by_empty_drain_and_only_first_kind_gets_it():
-    c, h = handler_with_collector()
-    assert c.drain() == []
     h.emit(record(msg="boom"))
     c.add_crash(["crashed"])
-    c.end_turn("t", "completed", None)  # unknown turn: ignored
     messages = c.drain()
-    assert len(messages) == 2
-    assert messages[0].startswith(style.HEADER) and style.HEADER not in messages[1]
-
-
-def test_header_returns_after_reactivation():
-    first, h = handler_with_collector()
-    h.emit(record(msg="one"))
-    assert style.HEADER in first.drain()[0]
-    second, h2 = handler_with_collector()  # stop() then ensure() builds a fresh Collector
-    h2.emit(record(msg="two"))
-    assert style.HEADER in second.drain()[0]
-
-
-def test_header_matches_digest_escapes():
-    if DIGEST.exists():
-        digest = json.loads(DIGEST.read_text(encoding="utf-8"))
-        assert style.header("HERMES DAILY DIGEST") == digest["header"]
-        assert style.FOOTER == digest["footer"]
-    assert "HERMES DISCORD LOGGING" in style.HEADER
-    assert style.u16(style.HEADER) < 400
+    assert [m.split(" | ")[0] for m in messages] == ["**Crash report**", "**Errors**"]
+    out = text_of(messages)
+    assert not any(ch in out for ch in "\x1b\u2800\u256d\u2570\u250c\u2514") and "ansi" not in out
 
 
 def test_turn_summaries(monkeypatch):
@@ -239,7 +208,7 @@ def test_turn_summaries(monkeypatch):
     c.end_turn("t2", "failed", None)
     c.end_turn("never-started", "completed", None)
     out = text_of(c.drain())
-    assert "**Turns** | __2 turns__" in out
+    assert "**Turns** | 2 turns" in out
     assert "Fix the build | completed | 0s | 2 tools" in out
     assert "Untitled session | failed | 0s | 0 tools" in out
 
@@ -259,7 +228,7 @@ def test_hooks_collect_turns_and_skip_subagents(monkeypatch):
         hdl.on_session_end(turn_id="a", completed=True, failed=False, interrupted=False)
         hdl.on_session_end(turn_id="b", completed=True, failed=False, interrupted=False)
         out = text_of(svc.collector.drain())
-        assert "__1 turn__" in out and "1 tool" in out and "completed" in out
+        assert "| 1 turn" in out and "1 tool" in out and "completed" in out
     finally:
         stop_service()
 
@@ -405,7 +374,7 @@ def test_crash_reported_once_across_starts_and_redacted(monkeypatch):
         assert ctx.state.get("last_crash") is None  # not before the post
         svc.sender.flush()
         sent = json.loads(http.calls[0][2])["content"]
-        assert "**Crash report** | __gateway__" in sent and "exit_nonzero" in sent and secret not in sent
+        assert "**Crash report** | gateway" in sent and "exit_nonzero" in sent and secret not in sent
         assert ctx.state.get("last_crash") is not None
     finally:
         stop_service()
@@ -431,7 +400,7 @@ def test_crash_marker_is_kept_when_the_post_fails(monkeypatch):
         log.unlink()
 
 
-def test_end_to_end_flush_posts_framed_message(monkeypatch):
+def test_end_to_end_flush_posts_message(monkeypatch):
     http = FakeHttp()
     ctx, svc = start_service(monkeypatch, http)
     try:
